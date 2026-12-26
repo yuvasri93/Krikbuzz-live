@@ -1,0 +1,34 @@
+{
+  "name": "krikbuzz-live",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Real-time AI-powered cricket match centre for India AI Open Round 2",
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n api,web -c cyan,green \"npm run dev --workspace=@krikbuzz/api\" \"npm run dev --workspace=@krikbuzz/web\"",
+    "dev:api": "npm run dev --workspace=@krikbuzz/api",
+    "dev:web": "npm run dev --workspace=@krikbuzz/web",
+    "build": "npm run build --workspace=@krikbuzz/api && npm run build --workspace=@krikbuzz/web",
+    "build:api": "npm run build --workspace=@krikbuzz/api",
+    "build:web": "npm run build --workspace=@krikbuzz/web",
+    "start:api": "npm run start --workspace=@krikbuzz/api",
+    "start:web": "npm run start --workspace=@krikbuzz/web",
+    "prisma:generate": "npm run prisma:generate --workspace=@krikbuzz/api",
+    "prisma:push": "npm run prisma:push --workspace=@krikbuzz/api",
+    "seed": "npm run seed --workspace=@krikbuzz/api",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:contract": "tsx tests/contract-and-load.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/ws": "^8.5.13",
+    "concurrently": "^9.1.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8",
+    "ws": "^8.18.0"
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "name": "Krikbuzz Live — Real-Time Cricket Match Centre",
+  "short_name": "Krikbuzz Live",
+  "description": "Mobile-first real-time cricket match centre with AI commentary, grounded Q&A, live predictions, and offline scorecard caching.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#070B11",
+  "theme_color": "#10B981",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon-192.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
