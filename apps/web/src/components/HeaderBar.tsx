@@ -104,7 +104,7 @@ export function HeaderBar({
           {/* Latency Pill */}
           <span
             aria-label={`WebSocket latency ${latencyMs ?? 'measuring'} milliseconds`}
-            className="hidden sm:inline-flex items-center rounded-full border border-pitch-700 bg-pitch-900 px-2.5 py-1 font-mono text-[11px] font-medium tabular-score text-slate-300"
+            className="inline-flex items-center rounded-full border border-pitch-700 bg-pitch-900 px-2 py-1 font-mono text-[10px] sm:text-[11px] sm:px-2.5 font-medium tabular-score text-slate-300 whitespace-nowrap"
           >
             {latencyMs !== null ? `~${latencyMs}ms` : '—ms'}
           </span>

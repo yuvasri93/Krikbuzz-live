@@ -30,12 +30,12 @@ const TOKEN_KEY = 'krikbuzz:auth:token';
 
 type TabKey = 'live' | 'predictions' | 'leaderboard' | 'chat' | 'ask';
 
-const TABS: Array<{ key: TabKey; label: string; icon: typeof Activity }> = [
-  { key: 'live', label: 'Live Feed', icon: Activity },
-  { key: 'predictions', label: 'Predictions', icon: Target },
-  { key: 'leaderboard', label: 'Leaderboard', icon: Trophy },
-  { key: 'chat', label: 'Chat', icon: MessageSquare },
-  { key: 'ask', label: 'Ask the Match', icon: Sparkles },
+const TABS: Array<{ key: TabKey; label: string; shortLabel: string; icon: typeof Activity }> = [
+  { key: 'live', label: 'Live Feed', shortLabel: 'Live', icon: Activity },
+  { key: 'predictions', label: 'Predictions', shortLabel: 'Predict', icon: Target },
+  { key: 'leaderboard', label: 'Leaderboard', shortLabel: 'Ranks', icon: Trophy },
+  { key: 'chat', label: 'Chat', shortLabel: 'Chat', icon: MessageSquare },
+  { key: 'ask', label: 'Ask the Match', shortLabel: 'Ask AI', icon: Sparkles },
 ];
 
 export function KrikbuzzApp() {
@@ -273,14 +273,15 @@ export function KrikbuzzApp() {
                 aria-controls={`panel-${tab.key}`}
                 id={`tab-${tab.key}`}
                 onClick={() => setActiveTab(tab.key)}
-                className={`inline-flex shrink-0 flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                className={`inline-flex min-w-0 flex-1 items-center justify-center gap-1 sm:gap-1.5 rounded-xl px-2 sm:px-3 py-2 text-[11px] sm:text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                   active
                     ? 'bg-emerald-500 text-pitch-950 shadow-sm'
                     : 'text-slate-300 hover:bg-pitch-800 hover:text-white'
                 }`}
               >
-                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                <span className="whitespace-nowrap">{tab.label}</span>
+                <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate sm:hidden">{tab.shortLabel}</span>
+                <span className="hidden whitespace-nowrap sm:inline">{tab.label}</span>
               </button>
             );
           })}

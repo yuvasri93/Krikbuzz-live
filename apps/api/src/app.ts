@@ -10,6 +10,9 @@ export function createApp(deps: MatchRouteDeps): express.Express {
 
   app.disable('x-powered-by');
 
+  const normalizedCorsOrigins = config.corsOrigins.map((o) => o.replace(/\/$/, ''));
+  const vercelProjectOriginRe = /^https:\/\/krikbuzz-live(-[a-z0-9-]+)?\.vercel\.app$/i;
+
   app.use(
     cors({
       origin: (origin, callback) => {
@@ -18,12 +21,17 @@ export function createApp(deps: MatchRouteDeps): express.Express {
           callback(null, true);
           return;
         }
-        if (config.corsOrigins.includes('*') || config.corsOrigins.includes(origin)) {
+        const normalizedOrigin = origin.replace(/\/$/, '');
+        if (
+          normalizedCorsOrigins.includes('*') ||
+          normalizedCorsOrigins.includes(normalizedOrigin) ||
+          vercelProjectOriginRe.test(normalizedOrigin)
+        ) {
           callback(null, true);
           return;
         }
         // In non-production allow localhost ports smoothly
-        if (!config.isProd && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+        if (!config.isProd && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(normalizedOrigin)) {
           callback(null, true);
           return;
         }
