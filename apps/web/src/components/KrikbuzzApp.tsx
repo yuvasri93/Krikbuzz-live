@@ -9,6 +9,7 @@ import type {
   ChatMessage,
   InningsSummary,
   LeaderboardEntry,
+  MatchListItem,
   MatchScorecard,
   PredictionRecord,
   PredictionResultBroadcast,
@@ -22,10 +23,11 @@ import { ChatTab } from './ChatTab';
 import { HeaderBar } from './HeaderBar';
 import { LeaderboardTab } from './LeaderboardTab';
 import { LiveFeedTab } from './LiveFeedTab';
+import { MatchSelector } from './MatchSelector';
 import { PredictionsTab } from './PredictionsTab';
 import { Scoreboard } from './Scoreboard';
 
-const MATCH_ID = 'demo';
+const DEFAULT_MATCH_ID = 'demo';
 const TOKEN_KEY = 'krikbuzz:auth:token';
 
 type TabKey = 'live' | 'predictions' | 'leaderboard' | 'chat' | 'ask';
@@ -39,6 +41,9 @@ const TABS: Array<{ key: TabKey; label: string; shortLabel: string; icon: typeof
 ];
 
 export function KrikbuzzApp() {
+  const [matches, setMatches] = useState<MatchListItem[]>([]);
+  const [matchId, setMatchId] = useState<string>(DEFAULT_MATCH_ID);
+
   const [activeTab, setActiveTab] = useState<TabKey>('live');
   const [loading, setLoading] = useState(true);
   const [isOfflineCached, setIsOfflineCached] = useState(false);
@@ -66,6 +71,20 @@ export function KrikbuzzApp() {
     registerServiceWorker();
   }, []);
 
+  // Load match list on mount
+  const refreshMatches = useCallback(async () => {
+    try {
+      const res = await api.listMatches();
+      setMatches(res.matches);
+    } catch {
+      // Offline / non-fatal
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshMatches();
+  }, [refreshMatches]);
+
   // Restore saved session if present
   useEffect(() => {
     const saved = localStorage.getItem(TOKEN_KEY);
@@ -81,46 +100,66 @@ export function KrikbuzzApp() {
       });
   }, []);
 
-  // Load user's predictions when signed in
+  // Load user's predictions when signed in or active match changes
   useEffect(() => {
     if (!token) {
       setPredictions([]);
       return;
     }
     api
-      .getMyPredictions(MATCH_ID, token)
+      .getMyPredictions(matchId, token)
       .then((res) => setPredictions(res.predictions))
-      .catch(() => {});
-  }, [token]);
+      .catch(() => setPredictions([]));
+  }, [token, matchId]);
 
-  // Hydrate initial match state (with offline cache fallback for Bonus 1)
+  // Hydrate match state whenever active matchId changes (with offline fallback for default demo match)
   useEffect(() => {
     let active = true;
+    setLoading(true);
+    setBalls([]);
+    setInitialLastSeq(0);
+    setLeaderboard([]);
+    setChatMessages([]);
+    setSummaries([]);
+    setLatestResult(null);
+
     const hydrate = async () => {
       try {
         const [matchRes, ballsRes, lbRes, chatRes] = await Promise.all([
-          api.getMatch(MATCH_ID),
-          api.getBalls(MATCH_ID, 0),
-          api.getLeaderboard(MATCH_ID),
-          api.getChat(MATCH_ID),
+          api.getMatch(matchId),
+          api.getBalls(matchId, 0),
+          api.getLeaderboard(matchId),
+          api.getChat(matchId),
         ]);
         if (!active) return;
 
         setScorecard(matchRes.scorecard);
-        saveOfflineScorecard(matchRes.scorecard);
+        if (matchId === DEFAULT_MATCH_ID) {
+          saveOfflineScorecard(matchRes.scorecard);
+        }
         setSummaries(matchRes.summaries);
         setIsOfflineCached(false);
 
         const orderedDesc = [...ballsRes.balls].sort((a, b) => b.seq - a.seq);
-        setBalls(orderedDesc);
-        setInitialLastSeq(orderedDesc[0]?.seq ?? matchRes.scorecard.lastSeq ?? 0);
+        setBalls((prev) => {
+          const map = new Map<number, BallEvent>();
+          for (const b of prev) {
+            if (b.matchId === matchId) map.set(b.seq, b);
+          }
+          for (const b of orderedDesc) {
+            map.set(b.seq, b);
+          }
+          return Array.from(map.values()).sort((a, b) => b.seq - a.seq).slice(0, 120);
+        });
+        // Set initialLastSeq strictly from loaded ball rows so cold-start races never drop balls
+        setInitialLastSeq(orderedDesc[0]?.seq ?? 0);
 
         setLeaderboard(lbRes.leaderboard);
         setChatMessages(chatRes.messages);
       } catch {
         if (!active) return;
         const cached = loadOfflineScorecard();
-        if (cached) {
+        if (cached && matchId === DEFAULT_MATCH_ID) {
           setScorecard(cached.scorecard);
           setIsOfflineCached(true);
         }
@@ -132,7 +171,7 @@ export function KrikbuzzApp() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [matchId]);
 
   const triggerWicketNotification = useCallback((ball: BallEvent) => {
     if (!wicketAlertsRef.current) return;
@@ -143,7 +182,7 @@ export function KrikbuzzApp() {
       new Notification('WICKET! — Krikbuzz Live', {
         body: `${ball.dismissedBatter ?? ball.batter} OUT (${ball.wicketType ?? 'out'}) — bowled by ${ball.bowler} (Over ${ball.over - 1}.${ball.ballInOver})`,
         icon: '/icon-192.svg',
-        tag: `wicket-${ball.seq}`,
+        tag: `wicket-${ball.matchId}-${ball.seq}`,
       });
     } catch {
       // Some mobile browsers require SW notification only
@@ -170,7 +209,7 @@ export function KrikbuzzApp() {
 
   // Realtime WebSocket with replay, exponential backoff & dedupe
   const { connectionState, replayedCount, latencyMs } = useMatchSocket({
-    matchId: MATCH_ID,
+    matchId,
     initialLastSeq,
     onBall: (ball, isReplay) => {
       setBalls((prev) => {
@@ -194,7 +233,7 @@ export function KrikbuzzApp() {
       setLatestResult(result);
       if (token) {
         api
-          .getMyPredictions(MATCH_ID, token)
+          .getMyPredictions(matchId, token)
           .then((res) => setPredictions(res.predictions))
           .catch(() => {});
       }
@@ -209,7 +248,9 @@ export function KrikbuzzApp() {
     onScorecard: (sc) => {
       setScorecard(sc);
       setIsOfflineCached(false);
-      saveOfflineScorecard(sc);
+      if (matchId === DEFAULT_MATCH_ID) {
+        saveOfflineScorecard(sc);
+      }
       if (sc.lastSeq === 0) {
         setBalls([]);
         setSummaries([]);
@@ -230,6 +271,14 @@ export function KrikbuzzApp() {
     setPredictions([]);
   };
 
+  const handleMatchCreated = (created: MatchListItem) => {
+    setMatches((prev) => {
+      if (prev.some((m) => m.id === created.id)) return prev;
+      return [...prev, created];
+    });
+    setMatchId(created.id);
+  };
+
   return (
     <div className="min-h-screen bg-pitch-950 text-slate-100">
       <HeaderBar
@@ -244,6 +293,15 @@ export function KrikbuzzApp() {
       />
 
       <main className="mx-auto max-w-5xl space-y-4 px-3 py-4 sm:px-5 sm:py-6">
+        {/* Multi-Match Switcher */}
+        <MatchSelector
+          matches={matches}
+          activeMatchId={matchId}
+          onSelect={(nextId) => {
+            if (nextId !== matchId) setMatchId(nextId);
+          }}
+        />
+
         {/* Broadcast Scoreboard */}
         <Scoreboard
           scorecard={scorecard}
@@ -253,7 +311,13 @@ export function KrikbuzzApp() {
         />
 
         {/* Admin-only Control Panel */}
-        {user?.role === 'admin' && token && <AdminPanel matchId={MATCH_ID} token={token} />}
+        {user?.role === 'admin' && token && (
+          <AdminPanel
+            matchId={matchId}
+            token={token}
+            onMatchCreated={handleMatchCreated}
+          />
+        )}
 
         {/* Tab Bar */}
         <nav
@@ -296,7 +360,7 @@ export function KrikbuzzApp() {
           {activeTab === 'live' && <LiveFeedTab balls={balls} />}
           {activeTab === 'predictions' && (
             <PredictionsTab
-              matchId={MATCH_ID}
+              matchId={matchId}
               scorecard={scorecard}
               user={user}
               token={token}
@@ -311,14 +375,14 @@ export function KrikbuzzApp() {
           )}
           {activeTab === 'chat' && (
             <ChatTab
-              matchId={MATCH_ID}
+              matchId={matchId}
               messages={chatMessages}
               user={user}
               token={token}
               onRequireAuth={() => setAuthModalOpen(true)}
             />
           )}
-          {activeTab === 'ask' && <AskTab matchId={MATCH_ID} />}
+          {activeTab === 'ask' && <AskTab matchId={matchId} />}
         </div>
       </main>
 

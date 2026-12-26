@@ -63,6 +63,18 @@ export interface ScoredPredictionResult {
   outcome: PredictionOutcome;
 }
 
+export interface CreateMatchInput {
+  id: string;
+  title: string;
+  format?: string;
+  venue: string;
+  teamA: string;
+  teamB: string;
+  teamAShort: string;
+  teamBShort: string;
+  oversLimit?: number;
+}
+
 export interface DataStore {
   readonly mode: 'postgres' | 'memory';
   init(): Promise<void>;
@@ -76,6 +88,7 @@ export interface DataStore {
   // Matches & Balls
   listMatches(): Promise<MatchRecord[]>;
   getMatch(matchId: string): Promise<MatchRecord | null>;
+  createMatch(input: CreateMatchInput): Promise<MatchRecord>;
   updateMatch(matchId: string, patch: Partial<Pick<MatchRecord, 'status' | 'currentInnings' | 'target' | 'resultText'>>): Promise<MatchRecord>;
   getBallsSince(matchId: string, since: number): Promise<BallEvent[]>;
   getAllBalls(matchId: string): Promise<BallEvent[]>;
@@ -117,6 +130,23 @@ const DEMO_MATCH_SEED = {
   teamB: 'Australia',
   teamAShort: 'IND',
   teamBShort: 'AUS',
+  oversLimit: 20,
+  status: 'live' as const,
+  currentInnings: 1,
+  lastSeq: 0,
+  target: null,
+  resultText: null,
+};
+
+const SECONDARY_MATCH_SEED = {
+  id: 'ind-eng',
+  title: 'India vs England — 2nd T20I',
+  format: 'T20',
+  venue: 'Eden Gardens, Kolkata',
+  teamA: 'India',
+  teamB: 'England',
+  teamAShort: 'IND',
+  teamBShort: 'ENG',
   oversLimit: 20,
   status: 'live' as const,
   currentInnings: 1,
@@ -256,6 +286,25 @@ class PrismaDataStore implements DataStore {
         lastSeq: 0,
       },
     });
+
+    await this.prisma.match.upsert({
+      where: { id: SECONDARY_MATCH_SEED.id },
+      update: {},
+      create: {
+        id: SECONDARY_MATCH_SEED.id,
+        title: SECONDARY_MATCH_SEED.title,
+        format: SECONDARY_MATCH_SEED.format,
+        venue: SECONDARY_MATCH_SEED.venue,
+        teamA: SECONDARY_MATCH_SEED.teamA,
+        teamB: SECONDARY_MATCH_SEED.teamB,
+        teamAShort: SECONDARY_MATCH_SEED.teamAShort,
+        teamBShort: SECONDARY_MATCH_SEED.teamBShort,
+        oversLimit: SECONDARY_MATCH_SEED.oversLimit,
+        status: SECONDARY_MATCH_SEED.status,
+        currentInnings: SECONDARY_MATCH_SEED.currentInnings,
+        lastSeq: 0,
+      },
+    });
   }
 
   async close(): Promise<void> {
@@ -358,6 +407,33 @@ class PrismaDataStore implements DataStore {
   async getMatch(matchId: string): Promise<MatchRecord | null> {
     const row = await this.prisma.match.findUnique({ where: { id: matchId } });
     return row ? this.mapMatch(row) : null;
+  }
+
+  async createMatch(input: CreateMatchInput): Promise<MatchRecord> {
+    try {
+      const row = await this.prisma.match.create({
+        data: {
+          id: input.id,
+          title: input.title,
+          format: input.format ?? 'T20',
+          venue: input.venue,
+          teamA: input.teamA,
+          teamB: input.teamB,
+          teamAShort: input.teamAShort,
+          teamBShort: input.teamBShort,
+          oversLimit: input.oversLimit ?? 20,
+          status: 'live',
+          currentInnings: 1,
+          lastSeq: 0,
+        },
+      });
+      return this.mapMatch(row);
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        throw new DuplicateError(`Match with id "${input.id}" already exists.`);
+      }
+      throw err;
+    }
   }
 
   async updateMatch(
@@ -665,6 +741,12 @@ export class InMemoryDataStore implements DataStore {
     this.predictionsByMatch.set('demo', []);
     this.chatByMatch.set('demo', []);
     this.summariesByMatch.set('demo', []);
+
+    this.matches.set(SECONDARY_MATCH_SEED.id, { ...SECONDARY_MATCH_SEED, updatedAt: new Date().toISOString() });
+    this.ballsByMatch.set(SECONDARY_MATCH_SEED.id, []);
+    this.predictionsByMatch.set(SECONDARY_MATCH_SEED.id, []);
+    this.chatByMatch.set(SECONDARY_MATCH_SEED.id, []);
+    this.summariesByMatch.set(SECONDARY_MATCH_SEED.id, []);
   }
 
   async close(): Promise<void> {
@@ -707,6 +789,35 @@ export class InMemoryDataStore implements DataStore {
   async getMatch(matchId: string): Promise<MatchRecord | null> {
     const m = this.matches.get(matchId);
     return m ? { ...m } : null;
+  }
+
+  async createMatch(input: CreateMatchInput): Promise<MatchRecord> {
+    if (this.matches.has(input.id)) {
+      throw new DuplicateError(`Match with id "${input.id}" already exists.`);
+    }
+    const record: MatchRecord = {
+      id: input.id,
+      title: input.title,
+      format: input.format ?? 'T20',
+      venue: input.venue,
+      teamA: input.teamA,
+      teamB: input.teamB,
+      teamAShort: input.teamAShort,
+      teamBShort: input.teamBShort,
+      oversLimit: input.oversLimit ?? 20,
+      status: 'live',
+      currentInnings: 1,
+      lastSeq: 0,
+      target: null,
+      resultText: null,
+      updatedAt: new Date().toISOString(),
+    };
+    this.matches.set(input.id, record);
+    this.ballsByMatch.set(input.id, []);
+    this.predictionsByMatch.set(input.id, []);
+    this.chatByMatch.set(input.id, []);
+    this.summariesByMatch.set(input.id, []);
+    return { ...record };
   }
 
   async updateMatch(

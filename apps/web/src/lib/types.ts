@@ -165,4 +165,21 @@ export interface InningsSummary {
   createdAt: string;
 }
 
+export interface MatchListItem {
+  id: string;
+  title: string;
+  format: string;
+  venue: string;
+  teamA: string;
+  teamB: string;
+  teamAShort: string;
+  teamBShort: string;
+  oversLimit: number;
+  status: 'live' | 'innings_break' | 'completed';
+  currentInnings: number;
+  lastSeq: number;
+  target: number | null;
+  resultText: string | null;
+}
+
 export type ConnectionState = 'connecting' | 'live' | 'reconnecting' | 'replaying' | 'offline';

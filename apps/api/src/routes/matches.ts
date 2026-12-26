@@ -4,9 +4,28 @@ import { isOverLocked, isValidBucket } from '../domain/predictions.js';
 import { SlidingWindowRateLimiter } from '../domain/rateLimit.js';
 import { requireAdmin, requireAuth } from '../middleware/auth.js';
 import { answerMatchQuestion, moderateChatMessage } from '../services/ai.js';
-import type { MatchSimulator } from '../services/simulator.js';
+import type { SimulatorManager } from '../services/simulator.js';
 import { DuplicateError, type DataStore } from '../services/store.js';
 import type { WsHub } from '../services/wsHub.js';
+
+const createMatchSchema = z.object({
+  id: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9-]+$/, 'Match ID must use lowercase letters, numbers, or hyphens.')
+    .min(2)
+    .max(40)
+    .optional(),
+  title: z.string().trim().min(3, 'Title is required.').max(100).optional(),
+  venue: z.string().trim().min(2, 'Venue is required.').max(100).default('International Stadium'),
+  teamA: z.string().trim().min(2, 'Team A is required.').max(50),
+  teamB: z.string().trim().min(2, 'Team B is required.').max(50),
+  teamAShort: z.string().trim().min(2).max(5).toUpperCase().optional(),
+  teamBShort: z.string().trim().min(2).max(5).toUpperCase().optional(),
+  oversLimit: z.number().int().min(2).max(50).default(20),
+  autoStart: z.boolean().default(true),
+});
 
 const predictionSchema = z.object({
   innings: z.number().int().min(1).max(2),
@@ -32,8 +51,29 @@ const simulateSchema = z.object({
 export interface MatchRouteDeps {
   store: DataStore;
   wsHub: WsHub;
-  simulator: MatchSimulator;
+  simulatorManager: SimulatorManager;
   chatRateLimiter?: SlidingWindowRateLimiter;
+}
+
+function slugifyMatchId(teamAShort: string, teamBShort: string): string {
+  const base = `${teamAShort}-${teamBShort}-${Date.now().toString(36).slice(-4)}`
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '');
+  return base || `match-${Date.now().toString(36)}`;
+}
+
+function deriveShort(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length >= 2) {
+    return words
+      .map((w) => w[0])
+      .join('')
+      .slice(0, 4)
+      .toUpperCase();
+  }
+  return (words[0] ?? 'TM').slice(0, 3).toUpperCase();
 }
 
 function paramId(req: { params: { id?: string | string[] } }): string {
@@ -43,7 +83,7 @@ function paramId(req: { params: { id?: string | string[] } }): string {
 
 export function createMatchesRouter(deps: MatchRouteDeps): Router {
   const router = Router();
-  const { store, wsHub, simulator } = deps;
+  const { store, wsHub, simulatorManager } = deps;
   // Max 5 chat messages per 10 seconds per user -> HTTP 429
   const chatRateLimiter = deps.chatRateLimiter ?? new SlidingWindowRateLimiter(5, 10_000);
 
@@ -53,6 +93,52 @@ export function createMatchesRouter(deps: MatchRouteDeps): Router {
       const matches = await store.listMatches();
       res.status(200).json({ matches });
     } catch (err) {
+      next(err);
+    }
+  });
+
+  // POST /api/matches (ADMIN ONLY — create a new match fixture)
+  router.post('/', requireAdmin, async (req, res, next) => {
+    try {
+      const parsed = createMatchSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid match payload.' });
+        return;
+      }
+
+      const data = parsed.data;
+      const teamAShort = data.teamAShort ?? deriveShort(data.teamA);
+      const teamBShort = data.teamBShort ?? deriveShort(data.teamB);
+      const id = data.id ?? slugifyMatchId(teamAShort, teamBShort);
+      const title = data.title ?? `${data.teamA} vs ${data.teamB} — T20`;
+
+      const match = await store.createMatch({
+        id,
+        title,
+        format: data.oversLimit <= 20 ? 'T20' : data.oversLimit <= 50 ? 'ODI' : 'Custom',
+        venue: data.venue,
+        teamA: data.teamA,
+        teamB: data.teamB,
+        teamAShort,
+        teamBShort,
+        oversLimit: data.oversLimit,
+      });
+
+      const sim = simulatorManager.getOrCreate(match.id);
+      await sim.hydrate();
+      // Seed 1 opening ball so scorecard is immediately live
+      await sim.step();
+      if (data.autoStart) {
+        sim.start();
+      }
+
+      const scorecard = await store.getScorecard(match.id);
+      res.status(201).json({ match, scorecard, simulator: sim.getStatus() });
+    } catch (err) {
+      if (err instanceof DuplicateError) {
+        res.status(409).json({ error: err.message });
+        return;
+      }
       next(err);
     }
   });
@@ -302,9 +388,16 @@ export function createMatchesRouter(deps: MatchRouteDeps): Router {
 
   // GET /api/matches/:id/simulate (status, admin only)
   router.get('/:id/simulate', requireAdmin, async (req, res) => {
+    const matchId = paramId(req);
+    const match = await store.getMatch(matchId);
+    if (!match) {
+      res.status(404).json({ error: 'Match not found.' });
+      return;
+    }
+    const sim = simulatorManager.getOrCreate(matchId);
     res.status(200).json({
-      simulator: simulator.getStatus(),
-      connectedClients: wsHub.getConnectedCount(paramId(req)),
+      simulator: sim.getStatus(),
+      connectedClients: wsHub.getConnectedCount(matchId),
       storeMode: store.mode,
     });
   });
@@ -312,7 +405,8 @@ export function createMatchesRouter(deps: MatchRouteDeps): Router {
   // POST /api/matches/:id/simulate (ADMIN ONLY -> 401 unauth, 403 fan)
   router.post('/:id/simulate', requireAdmin, async (req, res, next) => {
     try {
-      const match = await store.getMatch(paramId(req));
+      const matchId = paramId(req);
+      const match = await store.getMatch(matchId);
       if (!match) {
         res.status(404).json({ error: 'Match not found.' });
         return;
@@ -324,25 +418,28 @@ export function createMatchesRouter(deps: MatchRouteDeps): Router {
         return;
       }
 
+      const sim = simulatorManager.getOrCreate(matchId);
+      await sim.hydrate();
+
       const { action, intervalMs } = parsed.data;
       if (action === 'start') {
-        const status = simulator.start(intervalMs);
+        const status = sim.start(intervalMs);
         res.status(200).json({ simulator: status });
         return;
       }
       if (action === 'pause' || action === 'stop') {
-        const status = simulator.stop();
+        const status = sim.stop();
         res.status(200).json({ simulator: status });
         return;
       }
       if (action === 'reset') {
-        await simulator.reset();
-        res.status(200).json({ simulator: simulator.getStatus(), reset: true });
+        await sim.reset();
+        res.status(200).json({ simulator: sim.getStatus(), reset: true });
         return;
       }
 
-      const ball = await simulator.step();
-      res.status(200).json({ simulator: simulator.getStatus(), ball });
+      const ball = await sim.step();
+      res.status(200).json({ simulator: sim.getStatus(), ball });
     } catch (err) {
       next(err);
     }

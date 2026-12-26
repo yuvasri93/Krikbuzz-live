@@ -291,6 +291,38 @@ async function run() {
     body: JSON.stringify({ action: 'start' }),
   });
 
+  // 13) Multi-match admin creation guard & switch verification
+  const createUnauth = await jsonReq('/api/matches', {
+    method: 'POST',
+    body: JSON.stringify({ teamA: 'CSK', teamB: 'MI', venue: 'Chennai', oversLimit: 20 }),
+  });
+  assert.equal(createUnauth.status, 401, 'unauth match create must return 401');
+
+  const createFan = await jsonReq('/api/matches', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${fanToken}` },
+    body: JSON.stringify({ teamA: 'CSK', teamB: 'MI', venue: 'Chennai', oversLimit: 20 }),
+  });
+  assert.equal(createFan.status, 403, 'fan match create must return 403');
+
+  const customMatchId = `csk-mi-${Date.now().toString(36)}`;
+  const createAdmin = await jsonReq('/api/matches', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      id: customMatchId,
+      teamA: 'Chennai Super Kings',
+      teamB: 'Mumbai Indians',
+      teamAShort: 'CSK',
+      teamBShort: 'MI',
+      venue: 'M. A. Chidambaram Stadium, Chennai',
+      oversLimit: 20,
+      autoStart: false,
+    }),
+  });
+  assert.equal(createAdmin.status, 201, `admin match create expected 201, got ${createAdmin.status}`);
+  console.log(`[PASS] POST /api/matches multi-match guards (401 / 403 / 201 ${customMatchId})`);
+
   console.log('\nALL CONTRACT, REPLAY & 50-CLIENT LOAD CHECKS PASSED!');
 }
 

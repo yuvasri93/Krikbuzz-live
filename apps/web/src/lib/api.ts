@@ -3,6 +3,7 @@ import type {
   ChatMessage,
   InningsSummary,
   LeaderboardEntry,
+  MatchListItem,
   MatchScorecard,
   PredictionBucket,
   PredictionRecord,
@@ -80,9 +81,35 @@ export const api = {
   me(token: string) {
     return request<{ user: User }>('/api/auth/me', {}, token);
   },
+  listMatches() {
+    return request<{ matches: MatchListItem[] }>('/api/matches');
+  },
+  createMatch(
+    body: {
+      teamA: string;
+      teamB: string;
+      teamAShort?: string;
+      teamBShort?: string;
+      title?: string;
+      venue: string;
+      oversLimit: number;
+      autoStart?: boolean;
+    },
+    token: string
+  ) {
+    return request<{
+      match: MatchListItem;
+      scorecard: MatchScorecard;
+      simulator: { running: boolean; intervalMs: number; matchId: string };
+    }>(
+      '/api/matches',
+      { method: 'POST', body: JSON.stringify(body) },
+      token
+    );
+  },
   getMatch(matchId: string) {
     return request<{
-      match: { id: string; title: string };
+      match: MatchListItem;
       scorecard: MatchScorecard;
       summaries: InningsSummary[];
     }>(`/api/matches/${encodeURIComponent(matchId)}`);

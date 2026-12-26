@@ -5,37 +5,164 @@ import { generateBallCommentary, generateInningsSummary } from './ai.js';
 import type { DataStore } from './store.js';
 import type { WsHub } from './wsHub.js';
 
-const INDIA_BATTERS = [
-  'Rohit Sharma',
-  'Yashasvi Jaiswal',
-  'Virat Kohli',
-  'Suryakumar Yadav',
-  'Hardik Pandya',
-  'Rishabh Pant',
-  'Rinku Singh',
-  'Ravindra Jadeja',
-  'Axar Patel',
-  'Jasprit Bumrah',
-  'Arshdeep Singh',
-];
+interface TeamRoster {
+  batters: string[];
+  bowlers: string[];
+}
 
-const INDIA_BOWLERS = ['Jasprit Bumrah', 'Arshdeep Singh', 'Hardik Pandya', 'Kuldeep Yadav', 'Axar Patel'];
+const KNOWN_ROSTERS: Record<string, TeamRoster> = {
+  india: {
+    batters: [
+      'Rohit Sharma',
+      'Yashasvi Jaiswal',
+      'Virat Kohli',
+      'Suryakumar Yadav',
+      'Hardik Pandya',
+      'Rishabh Pant',
+      'Rinku Singh',
+      'Ravindra Jadeja',
+      'Axar Patel',
+      'Jasprit Bumrah',
+      'Arshdeep Singh',
+    ],
+    bowlers: ['Jasprit Bumrah', 'Arshdeep Singh', 'Hardik Pandya', 'Kuldeep Yadav', 'Axar Patel'],
+  },
+  australia: {
+    batters: [
+      'Travis Head',
+      'Mitchell Marsh',
+      'David Warner',
+      'Glenn Maxwell',
+      'Marcus Stoinis',
+      'Josh Inglis',
+      'Tim David',
+      'Pat Cummins',
+      'Mitchell Starc',
+      'Adam Zampa',
+      'Josh Hazlewood',
+    ],
+    bowlers: ['Mitchell Starc', 'Josh Hazlewood', 'Pat Cummins', 'Adam Zampa', 'Glenn Maxwell'],
+  },
+  england: {
+    batters: [
+      'Jos Buttler',
+      'Phil Salt',
+      'Will Jacks',
+      'Harry Brook',
+      'Liam Livingstone',
+      'Sam Curran',
+      'Moeen Ali',
+      'Jofra Archer',
+      'Adil Rashid',
+      'Mark Wood',
+      'Reece Topley',
+    ],
+    bowlers: ['Jofra Archer', 'Mark Wood', 'Sam Curran', 'Adil Rashid', 'Reece Topley'],
+  },
+  'chennai super kings': {
+    batters: [
+      'Ruturaj Gaikwad',
+      'Devon Conway',
+      'Ajinkya Rahane',
+      'Shivam Dube',
+      'Ravindra Jadeja',
+      'MS Dhoni',
+      'Moeen Ali',
+      'Shardul Thakur',
+      'Deepak Chahar',
+      'Matheesha Pathirana',
+      'Maheesh Theekshana',
+    ],
+    bowlers: ['Deepak Chahar', 'Matheesha Pathirana', 'Ravindra Jadeja', 'Shardul Thakur', 'Maheesh Theekshana'],
+  },
+  'mumbai indians': {
+    batters: [
+      'Rohit Sharma',
+      'Ishan Kishan',
+      'Suryakumar Yadav',
+      'Tilak Varma',
+      'Hardik Pandya',
+      'Tim David',
+      'Nehal Wadhera',
+      'Gerald Coetzee',
+      'Piyush Chawla',
+      'Jasprit Bumrah',
+      'Nuwan Thushara',
+    ],
+    bowlers: ['Jasprit Bumrah', 'Gerald Coetzee', 'Hardik Pandya', 'Piyush Chawla', 'Nuwan Thushara'],
+  },
+  'royal challengers bengaluru': {
+    batters: [
+      'Virat Kohli',
+      'Faf du Plessis',
+      'Rajat Patidar',
+      'Glenn Maxwell',
+      'Cameron Green',
+      'Dinesh Karthik',
+      'Mahipal Lomror',
+      'Lockie Ferguson',
+      'Mohammed Siraj',
+      'Yash Dayal',
+      'Karn Sharma',
+    ],
+    bowlers: ['Mohammed Siraj', 'Lockie Ferguson', 'Yash Dayal', 'Glenn Maxwell', 'Karn Sharma'],
+  },
+  'south africa': {
+    batters: [
+      'Quinton de Kock',
+      'Reeza Hendricks',
+      'Aiden Markram',
+      'Heinrich Klaasen',
+      'David Miller',
+      'Tristan Stubbs',
+      'Marco Jansen',
+      'Keshav Maharaj',
+      'Kagiso Rabada',
+      'Anrich Nortje',
+      'Tabraiz Shamsi',
+    ],
+    bowlers: ['Kagiso Rabada', 'Anrich Nortje', 'Marco Jansen', 'Keshav Maharaj', 'Tabraiz Shamsi'],
+  },
+  'new zealand': {
+    batters: [
+      'Devon Conway',
+      'Finn Allen',
+      'Kane Williamson',
+      'Daryl Mitchell',
+      'Glenn Phillips',
+      'Mark Chapman',
+      'Mitchell Santner',
+      'Tim Southee',
+      'Trent Boult',
+      'Lockie Ferguson',
+      'Ish Sodhi',
+    ],
+    bowlers: ['Trent Boult', 'Tim Southee', 'Lockie Ferguson', 'Mitchell Santner', 'Ish Sodhi'],
+  },
+};
 
-const AUS_BATTERS = [
-  'Travis Head',
-  'Mitchell Marsh',
-  'David Warner',
-  'Glenn Maxwell',
-  'Marcus Stoinis',
-  'Josh Inglis',
-  'Tim David',
-  'Pat Cummins',
-  'Mitchell Starc',
-  'Adam Zampa',
-  'Josh Hazlewood',
-];
+function getTeamRoster(teamName: string): TeamRoster {
+  const key = teamName.trim().toLowerCase();
+  if (KNOWN_ROSTERS[key]) return KNOWN_ROSTERS[key];
 
-const AUS_BOWLERS = ['Mitchell Starc', 'Josh Hazlewood', 'Pat Cummins', 'Adam Zampa', 'Glenn Maxwell'];
+  // Partial alias matching (e.g. "CSK", "MI", "RCB", "India XI")
+  if (key.includes('csk') || key.includes('chennai')) return KNOWN_ROSTERS['chennai super kings'];
+  if (key.includes('mi') || key.includes('mumbai')) return KNOWN_ROSTERS['mumbai indians'];
+  if (key.includes('rcb') || key.includes('bengaluru') || key.includes('bangalore')) {
+    return KNOWN_ROSTERS['royal challengers bengaluru'];
+  }
+  if (key.includes('india')) return KNOWN_ROSTERS.india;
+  if (key.includes('aus')) return KNOWN_ROSTERS.australia;
+  if (key.includes('eng')) return KNOWN_ROSTERS.england;
+  if (key.includes('south africa') || key === 'sa') return KNOWN_ROSTERS['south africa'];
+  if (key.includes('new zealand') || key === 'nz') return KNOWN_ROSTERS['new zealand'];
+
+  // Clean fallback lineup for any custom admin-created team
+  const prefix = teamName.trim().split(/\s+/)[0] || 'Team';
+  const batters = Array.from({ length: 11 }, (_, i) => `${prefix} Player ${i + 1}`);
+  const bowlers = [batters[6], batters[7], batters[8], batters[9], batters[10]];
+  return { batters, bowlers };
+}
 
 const WICKET_TYPES = ['caught', 'bowled', 'lbw', 'caught behind', 'run out'];
 
@@ -48,14 +175,14 @@ interface InningsLiveState {
   wickets: number;
 }
 
-interface SimulatorStatus {
+export interface SimulatorStatus {
   running: boolean;
   intervalMs: number;
   matchId: string;
 }
 
 /**
- * Always-live T20 ball simulator for `matchId: "demo"`.
+ * Always-live T20 ball simulator for any matchId.
  * - Emits >= 1 ball every <= 3s (default 2.5s), looping endlessly across matches.
  * - Wides & no-balls do NOT increment legal ball count or overs.
  * - Broadcasts ball immediately, then generates AI commentary asynchronously so
@@ -109,7 +236,8 @@ export class MatchSimulator {
     const legalBalls = activeBalls.filter((b) => b.isLegal).length;
     const wickets = activeBalls.filter((b) => b.wicket).length;
     const completedOvers = Math.floor(legalBalls / 6);
-    const bowlers = match.currentInnings === 1 ? AUS_BOWLERS : INDIA_BOWLERS;
+    const bowlingTeam = match.currentInnings === 1 ? match.teamB : match.teamA;
+    const bowlers = getTeamRoster(bowlingTeam).bowlers;
 
     this.innState = {
       strikerIdx: Math.min(wickets, 9),
@@ -222,10 +350,10 @@ export class MatchSimulator {
       }
 
       const innings = match.currentInnings;
-      const batters = innings === 1 ? INDIA_BATTERS : AUS_BATTERS;
-      const bowlers = innings === 1 ? AUS_BOWLERS : INDIA_BOWLERS;
       const battingTeam = innings === 1 ? match.teamA : match.teamB;
       const bowlingTeam = innings === 1 ? match.teamB : match.teamA;
+      const batters = getTeamRoster(battingTeam).batters;
+      const bowlers = getTeamRoster(bowlingTeam).bowlers;
 
       const over = Math.floor(this.innState.legalBalls / 6) + 1;
       const outcome = this.rollOutcome();
@@ -402,6 +530,34 @@ export class MatchSimulator {
       });
     } catch (err) {
       console.warn('[simulator] Innings summary generation failed:', (err as Error).message);
+    }
+  }
+}
+
+/**
+ * Manages independent MatchSimulator instances per matchId so admins can
+ * create, start, pause, step, and reset multiple fixtures concurrently.
+ */
+export class SimulatorManager {
+  private readonly simulators = new Map<string, MatchSimulator>();
+
+  constructor(
+    private readonly store: DataStore,
+    private readonly wsHub: WsHub
+  ) {}
+
+  getOrCreate(matchId: string): MatchSimulator {
+    let sim = this.simulators.get(matchId);
+    if (!sim) {
+      sim = new MatchSimulator(matchId, this.store, this.wsHub);
+      this.simulators.set(matchId, sim);
+    }
+    return sim;
+  }
+
+  stopAll(): void {
+    for (const sim of this.simulators.values()) {
+      sim.stop();
     }
   }
 }

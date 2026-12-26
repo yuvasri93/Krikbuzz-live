@@ -34,7 +34,14 @@ export function useMatchSocket(options: UseMatchSocketOptions) {
   const callbacksRef = useRef(options);
   callbacksRef.current = options;
 
-  // Keep lastSeqRef in sync if HTTP hydration loaded a newer seq before WS connected
+  // Track active matchId so switching matches cleanly resets seq tracking
+  const prevMatchIdRef = useRef(options.matchId);
+  if (prevMatchIdRef.current !== options.matchId) {
+    prevMatchIdRef.current = options.matchId;
+    lastSeqRef.current = 0;
+  }
+
+  // Keep lastSeqRef in sync only if HTTP hydration returned balls for the current match
   useEffect(() => {
     if (options.initialLastSeq > lastSeqRef.current) {
       lastSeqRef.current = options.initialLastSeq;
@@ -49,6 +56,8 @@ export function useMatchSocket(options: UseMatchSocketOptions) {
     let attempt = 0;
     let disposed = false;
     let isInitialConnect = true;
+    lastSeqRef.current = 0;
+    setLastSeq(0);
 
     const connect = () => {
       if (disposed) return;
