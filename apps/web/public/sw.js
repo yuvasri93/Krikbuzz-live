@@ -1,24 +1,31 @@
-const SHELL_CACHE = 'krikbuzz-shell-v1';
+const SHELL_CACHE = 'krikbuzz-shell-v2';
 const DATA_CACHE = 'krikbuzz-scorecard-v1';
+const IMAGE_CACHE = 'krikbuzz-images-v1';
+
 const APP_SHELL = ['/', '/manifest.json', '/icon-192.svg', '/icon-512.svg'];
+const THEME_IMAGES = ['/images/stadium-bg.webp', '/images/bat-ball-mark.webp'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches
-      .open(SHELL_CACHE)
-      .then((cache) => cache.addAll(APP_SHELL))
-      .then(() => self.skipWaiting())
+    Promise.all([
+      caches.open(SHELL_CACHE).then((cache) => cache.addAll(APP_SHELL)),
+      // Pre-cache theme images safely without blocking install if one fails
+      caches.open(IMAGE_CACHE).then((cache) =>
+        Promise.allSettled(THEME_IMAGES.map((url) => cache.add(url)))
+      ),
+    ]).then(() => self.skipWaiting())
   );
 });
 
 self.addEventListener('activate', (event) => {
+  const allowedCaches = [SHELL_CACHE, DATA_CACHE, IMAGE_CACHE];
   event.waitUntil(
     caches
       .keys()
       .then((keys) =>
         Promise.all(
           keys
-            .filter((k) => k !== SHELL_CACHE && k !== DATA_CACHE)
+            .filter((k) => !allowedCaches.includes(k))
             .map((k) => caches.delete(k))
         )
       )
@@ -50,6 +57,25 @@ self.addEventListener('fetch', (event) => {
           return response;
         })
         .catch(() => caches.match(request))
+    );
+    return;
+  }
+
+  // Cache-first with background refresh (stale-while-revalidate) for static theme images
+  if (url.origin === self.location.origin && url.pathname.startsWith('/images/')) {
+    event.respondWith(
+      caches.open(IMAGE_CACHE).then(async (cache) => {
+        const cached = await cache.match(request);
+        const networkFetch = fetch(request)
+          .then((response) => {
+            if (response.ok) {
+              cache.put(request, response.clone());
+            }
+            return response;
+          })
+          .catch(() => cached);
+        return cached || networkFetch;
+      })
     );
     return;
   }

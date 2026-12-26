@@ -10,6 +10,7 @@ import type {
   PredictionResultBroadcast,
   User,
 } from '@/lib/types';
+import { CricketBatIcon, SeamBallIcon, StumpsIcon } from './CricketAccents';
 
 interface PredictionsTabProps {
   matchId: string;
@@ -22,10 +23,15 @@ interface PredictionsTabProps {
   onRequireAuth: () => void;
 }
 
-const BUCKET_OPTIONS: Array<{ value: PredictionBucket; label: string; hint: string }> = [
-  { value: '0-5', label: '0–5 runs', hint: 'Quiet / wicket over' },
-  { value: '6-10', label: '6–10 runs', hint: 'Steady scoring' },
-  { value: '11+', label: '11+ runs', hint: 'Big hitting over' },
+const BUCKET_OPTIONS: Array<{
+  value: PredictionBucket;
+  label: string;
+  hint: string;
+  accent: 'stumps' | 'ball' | 'bat';
+}> = [
+  { value: '0-5', label: '0–5 runs', hint: 'Quiet / wicket over', accent: 'stumps' },
+  { value: '6-10', label: '6–10 runs', hint: 'Steady scoring', accent: 'ball' },
+  { value: '11+', label: '11+ runs', hint: 'Big hitting over', accent: 'bat' },
 ];
 
 export function PredictionsTab({
@@ -90,7 +96,7 @@ export function PredictionsTab({
 
   return (
     <div className="space-y-4">
-      {/* Scoring Rules */}
+      {/* Scoring Rules (static for reliable taps) */}
       <div className="rounded-2xl border border-pitch-800 bg-pitch-900/80 p-4">
         <div className="flex items-center gap-2 text-sm font-semibold text-white">
           <Target className="h-4 w-4 text-emerald-400" aria-hidden="true" />
@@ -118,7 +124,7 @@ export function PredictionsTab({
                     key={ov}
                     type="button"
                     onClick={() => setSelectedOver(ov)}
-                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold tabular-score transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                       active
                         ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
                         : 'border-pitch-700 bg-pitch-950 text-slate-300 hover:border-pitch-600'
@@ -135,7 +141,7 @@ export function PredictionsTab({
           </div>
         </div>
 
-        {/* Bucket Selector */}
+        {/* Bucket Selector with subtle cricket accents */}
         <div className="mt-4 grid grid-cols-3 gap-2">
           {BUCKET_OPTIONS.map((opt) => {
             const active = selectedBucket === opt.value;
@@ -146,11 +152,28 @@ export function PredictionsTab({
                 onClick={() => setSelectedBucket(opt.value)}
                 className={`rounded-xl border p-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                   active
-                    ? 'border-emerald-400 bg-emerald-500/15 text-white'
+                    ? 'border-emerald-400 bg-emerald-500/15 text-white shadow-sm shadow-emerald-500/20'
                     : 'border-pitch-700 bg-pitch-950 text-slate-300 hover:border-pitch-600'
                 }`}
               >
-                <p className="font-mono text-sm font-bold">{opt.label}</p>
+                <div className="flex items-center justify-between gap-1">
+                  <p className="font-mono text-sm font-bold tabular-score">{opt.label}</p>
+                  {opt.accent === 'stumps' && (
+                    <StumpsIcon
+                      className={`h-4 w-4 ${active ? 'text-rose-300' : 'text-slate-500'}`}
+                    />
+                  )}
+                  {opt.accent === 'ball' && (
+                    <SeamBallIcon
+                      className={`h-4 w-4 ${active ? 'text-sky-300' : 'text-slate-500'}`}
+                    />
+                  )}
+                  {opt.accent === 'bat' && (
+                    <CricketBatIcon
+                      className={`h-4 w-4 ${active ? 'text-emerald-300' : 'text-slate-500'}`}
+                    />
+                  )}
+                </div>
                 <p className="mt-0.5 text-[11px] text-slate-400">{opt.hint}</p>
               </button>
             );
@@ -194,7 +217,7 @@ export function PredictionsTab({
 
       {/* Latest Broadcast Result */}
       {latestResult && (
-        <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 p-3 text-xs text-sky-200">
+        <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 p-3 text-xs tabular-score text-sky-200">
           <strong>Over {latestResult.over} scored:</strong> {latestResult.actualRuns} runs (bucket{' '}
           <span className="font-mono font-bold">{latestResult.actualBucket}</span>) &bull;{' '}
           {latestResult.results.length} prediction(s) settled.
@@ -220,7 +243,7 @@ export function PredictionsTab({
               .slice()
               .reverse()
               .map((p) => (
-                <div key={p.id} className="flex items-center justify-between py-2 text-xs">
+                <div key={p.id} className="flex items-center justify-between py-2 text-xs tabular-score">
                   <div>
                     <span className="font-semibold text-white">
                       Inn {p.innings}, Over {p.over}
